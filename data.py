@@ -14,12 +14,15 @@ def load_azure_dataset(folder=DATA_DIR):
     folder = Path(folder)
     if not all((folder / f).exists() for f in REQUIRED_FILES):
         return None
-    telemetry = _read_csv(folder / "PdM_telemetry.csv")
-    failures = _read_csv(folder / "PdM_failures.csv")
-    maintenance = _read_csv(folder / "PdM_maint.csv")
-    errors = _read_csv(folder / "PdM_errors.csv")
-    machines = _read_csv(folder / "PdM_machines.csv")
-    return prepare_dataset(telemetry, failures, maintenance, errors, machines)
+    try:
+        telemetry = _read_csv(folder / "PdM_telemetry.csv")
+        failures = _read_csv(folder / "PdM_failures.csv")
+        maintenance = _read_csv(folder / "PdM_maint.csv")
+        errors = _read_csv(folder / "PdM_errors.csv")
+        machines = _read_csv(folder / "PdM_machines.csv")
+        return prepare_dataset(telemetry, failures, maintenance, errors, machines)
+    except Exception as exc:
+        raise ValueError(f"Unable to load the Azure benchmark CSV files: {exc}") from exc
 
 
 def prepare_dataset(telemetry, failures=None, maintenance=None, errors=None, machines=None):

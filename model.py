@@ -1,7 +1,8 @@
 from __future__ import annotations
 import numpy as np
 import pandas as pd
-from sklearn.ensemble import RandomForestClassifier, HistGradientBoostingClassifier
+import joblib
+from sklearn.ensemble import RandomForestClassifier
 from sklearn.impute import SimpleImputer
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import precision_score, recall_score, f1_score, average_precision_score
@@ -10,6 +11,37 @@ from sklearn.preprocessing import StandardScaler
 from data import prepare_dataset
 
 SENSORS = ["volt","rotate","pressure","vibration"]
+
+
+def load_predictor_artifact(data, artifact_path, horizon):
+    """Load a packaged model and add the live-data context needed by the dashboard."""
+    artifact = joblib.load(artifact_path)
+    failures = _events(data, "failures")
+    maintenance = _events(data, "maintenance")
+    errors = _events(data, "errors")
+    engineered, feature_cols = engineer(data["telemetry"], errors, maintenance)
+    telemetry = data["telemetry"]
+
+    # The packaged artifacts contain trained pipelines.  The remaining fields
+    # describe the dataset and are derived locally so they remain usable.
+    return {
+        "data": data,
+        "engineered": engineered,
+        "models": artifact["models"],
+        "metrics": artifact["metrics"],
+        "best_model": artifact["best_model"],
+        "threshold": float(artifact["threshold"]),
+        "failures": failures,
+        "maintenance": maintenance,
+        "errors": errors,
+        "machine_meta": data.get("machines", pd.DataFrame()),
+        "features": feature_cols,
+        "feature_medians": engineered[feature_cols].median(),
+        "error_examples": pd.DataFrame(),
+        "horizon": horizon,
+        "test_start": telemetry["datetime"].quantile(.8),
+        "history_ids": set(failures.machine_id),
+    }
 
 
 def _events(data, key):

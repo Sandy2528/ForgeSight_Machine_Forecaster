@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 import plotly.express as px
 import streamlit as st
-from model import train_predictor, make_snapshot_predictions, build_machine_timeline
+from model import train_predictor, make_snapshot_predictions, build_machine_timeline, load_predictor_artifact
 from data import load_azure_dataset, DATA_DIR
 
 st.set_page_config(page_title="ForgeSight | Machine Intelligence", page_icon="⚙️", layout="wide", initial_sidebar_state="expanded")
@@ -66,20 +66,32 @@ st.sidebar.markdown("---")
 horizon = st.sidebar.select_slider("Prediction horizon", options=[6, 12, 24, 36, 48], value=24, format_func=lambda x: f"{x} hours")
 st.sidebar.caption("Prediction is an estimate, not a guarantee of failure prevention.")
 
-raw = load_azure_dataset(DATA_DIR)
+try:
+    raw = load_azure_dataset(DATA_DIR)
+except Exception as exc:
+    st.error(f"Dataset loading failed: {exc}")
+    st.stop()
 if raw is None or raw["telemetry"].empty:
     st.error(f"Put the five PdM CSV files in {DATA_DIR}, then restart the app.")
     st.stop()
 source_label = "Microsoft Azure benchmark · historical records · offline replay"
 
-@st.cache_resource(show_spinner="Training models (first run takes a few minutes)...")
+@st.cache_resource(show_spinner="Loading ForgeSight prediction models...")
 def get_model(h, stamp):
-    out = train_predictor(load_azure_dataset(DATA_DIR), h)
+    data = load_azure_dataset(DATA_DIR)
+    artifact = ROOT/"models"/f"forecaster_h{h}.joblib"
+    if artifact.exists():
+        return load_predictor_artifact(data, artifact, h)
+    out = train_predictor(data, h)
     (ROOT/"models").mkdir(exist_ok=True)
-    joblib.dump({k: out[k] for k in ("models","best_model","threshold","metrics","horizon")}, ROOT/"models"/f"forecaster_h{h}.joblib")
+    joblib.dump({k: out[k] for k in ("models","best_model","threshold","metrics","horizon")}, artifact)
     return out
 
-trained = get_model(horizon, tuple(f.stat().st_mtime for f in sorted(DATA_DIR.glob("*.csv"))))
+try:
+    trained = get_model(horizon, tuple(f.stat().st_mtime for f in sorted(DATA_DIR.glob("*.csv"))))
+except Exception as exc:
+    st.error(f"The forecasting model could not be initialized: {exc}")
+    st.stop()
 telemetry_frame = raw["telemetry"]
 end = telemetry_frame.datetime.max().to_pydatetime()
 start = trained["test_start"].ceil("h").to_pydatetime()
@@ -127,7 +139,7 @@ with t1:
     display = preds.sort_values("risk_score", ascending=False).copy()
     display["risk_score"] = (display["risk_score"]*100).round(1).astype(str)+"%"
     display = display.rename(columns={"machine_id":"Machine","status":"Status","risk_score":"Failure risk","last_reading":"Last reading"})
-    keep = [x for x in ["Machine","Status","Failure risk","last_reading"] if x in display.columns]
+    keep = [x for x in ["Machine","Status","Failure risk","Last reading"] if x in display.columns]
     st.dataframe(display[keep], hide_index=True, use_container_width=True)
     st.caption("‘Reporting’ means a reading exists in the selected dataset window; it is not proof that a physical machine is currently running.")
 
